@@ -4,13 +4,22 @@ Build one reviewable step at a time. This plan proposes a sequence. Start each s
 
 Before every step, inspect the current implementation and identify the smallest change that meets the requested outcome. Follow [AGENTS.md](../AGENTS.md) for tests, reporting and learning notes. Use synthetic data, deterministic fake providers and disposable databases by default. Introduce each dependency only when needed.
 
+## Design baseline
+
+Steps 01 and 02 cover documentation only. The original 20 proposed implementation steps were still unstarted when the architecture was assigned Step 02. Their order is unchanged and they now occupy Steps 03–22 so every future learning note has a distinct filename.
+
+| Step | Documentation | Record |
+| --- | --- | --- |
+| 01 | Repository instructions, product scope and initial plan | [Documentation baseline](PROGRESS.md#documentation-baseline). No implementation or retrospective learning note. |
+| 02 | System boundaries, flows, API, data model, job processing, trade-offs and threats | [Architecture](ARCHITECTURE.md) and [Step 02 learning note](learning/STEP_02.md) |
+
 ## Phase 1 — Establish the service boundary
 
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
-| 01 | Minimal FastAPI application with a health endpoint and a focused test. Defer databases, secrets, UI and AI. | Run the test and verify a local request returns HTTP 200 and the documented JSON body without external services. |
-| 02 | SQLAlchemy session management, initial Alembic migration and disposable PostgreSQL with Docker Compose. | Apply migrations to a clean database, check rollback where supported and verify failed transactions leave no partial data. |
-| 03 | Supabase Auth with GitHub OAuth, owner-scoped projects and revocable ingestion keys (F01, F03). | Test invalid or expired tokens, a second owner's access attempt, key rotation and the inability of SDK keys to read data. |
+| 03 | Minimal FastAPI application with [the health endpoint](API_CONTRACTS.md#entry-points) and a focused test. Defer databases, secrets, UI and AI. | Run the test and verify a local request returns HTTP 200 and the documented JSON body without external services. |
+| 04 | SQLAlchemy session management, initial Alembic migration and disposable PostgreSQL with Docker Compose. | Apply migrations to a clean database, check rollback where supported and verify failed transactions leave no partial data. |
+| 05 | Supabase Auth with GitHub OAuth, owner-scoped projects and revocable ingestion keys (F01, F03). | Test invalid or expired tokens, a second owner's access attempt, key rotation and the inability of SDK keys to read data. |
 
 **Exit condition** — an authenticated developer can create an isolated project and issue a narrowly scoped ingestion credential.
 
@@ -18,10 +27,10 @@ Before every step, inspect the current implementation and identify the smallest 
 
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
-| 04 | Event ingestion API with Pydantic contracts, redaction, size limits and deduplication (F01). | Submit valid logs and exceptions, duplicate IDs, malformed requests and oversized bodies. Inspect stored records for sensitive fields. |
-| 05 | Installable Python SDK for logging and exception capture (F01). | Use a local test app and fake transport. Verify traceback capture, redaction, bounded retries and unchanged host behavior on timeout. |
-| 06 | Incident grouping, priority and read endpoints with occurrence history and related logs (F02). | Check the five-event example, time-window boundaries, concurrent duplicate events and separation across projects, functions and environments. |
-| 07 | Next.js sign-in, project setup, incident list and detail pages (F01–F03). | Run type, lint and UI checks. Trace an SDK event to the signed-in dashboard and check empty, loading, error and denied states. |
+| 06 | Event ingestion with redaction, validation, deduplication and [rate limits](DATA_AND_JOBS.md#rate-and-storage-budgets) (F01). | Submit valid logs and exceptions, duplicate IDs, malformed requests and oversized bodies. Inspect stored records for sensitive fields. |
+| 07 | Installable Python SDK for logging and exception capture (F01). | Use a local test app and fake transport. Verify traceback capture, redaction, bounded retries and unchanged host behavior on timeout. |
+| 08 | Incident grouping, priority and read endpoints with occurrence history and related logs (F02). | Check the five-event example, time-window boundaries, concurrent duplicate events and separation across projects, functions and environments. |
+| 09 | Next.js sign-in, project setup, incident list and detail pages (F01–F03). | Run type, lint and UI checks. Trace an SDK event to the signed-in dashboard and check empty, loading, error and denied states. |
 
 **Exit condition** — the developer can investigate a recurring failure by hand even with model and GitHub repository access disabled.
 
@@ -29,9 +38,9 @@ Before every step, inspect the current implementation and identify the smallest 
 
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
-| 08 | GitHub App connection, repository selection, permission checks and disconnect control (F03). | Use a fake GitHub API to reject forged callbacks, unselected repositories and revoked access. Confirm that connection performs no repository writes. |
-| 09 | Commit-pinned Python indexing with Sentence Transformers, pgvector and scoped retrieval (F04). | Migrate an isolated database. Check expected paths and line ranges, repeated indexing, interrupted batches, excluded files and zero cross-project or cross-revision results. |
-| 10 | Groq adapter for GPT-OSS 120B, typed response schemas, tool allowlist, budgets and per-call metrics (F05, F12). | Simulate valid and malformed responses, rate limits, forbidden tool requests, timeouts and missing token counts. Seed a small labeled evaluation set. |
+| 10 | [GitHub App connection](INVESTIGATION.md#connect-a-repository), selection, grant checks and disconnect control (F03). | Use a fake GitHub API to reject forged callbacks, unselected repositories and revoked access. Confirm that connection performs no repository writes. |
+| 11 | [PostgreSQL job runner](DATA_AND_JOBS.md#postgresql-backed-processing) for indexing and purge, pinned Python indexing with Sentence Transformers, pgvector and scoped retrieval (F04). | Migrate an isolated database. Check expected paths and line ranges, repeated indexing, lease expiry, restart, purge, excluded files and zero cross-project or cross-revision results. |
+| 12 | Groq adapter for GPT-OSS 120B, typed response schemas, tool allowlist, budgets and per-call metrics (F05, F12). | Simulate valid and malformed responses, rate limits, forbidden tool requests, timeouts and missing token counts. Seed a small labeled evaluation set. |
 
 **Exit condition** — a traceback can retrieve relevant, authorized source with precise citations. No generated output can trigger a write.
 
@@ -41,12 +50,12 @@ Add each node to the same graph. End the graph at the latest implemented node un
 
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
-| 11 | Triage Agent, typed run state, persistence and a user-initiated investigation action (F02, F05). | Verify a repeatable summary, recorded urgency rationale, bounded model calls and recoverable provider failure. |
-| 12 | Investigation Agent, read-only retrieval tools and an evidence view (F05, F06). | Compare diagnoses with labeled cases. Reject invented references. Test insufficient evidence, conflicting releases and instructions embedded in logs. |
-| 13 | Fix Agent, versioned proposals and a complete diff view (F07). | Verify the patch targets the pinned base and cites its rationale. Confirm missing evidence prevents a proposal and no GitHub write occurs. |
-| 14 | Validation Agent with mandatory deterministic static checks and an explanatory report (F08). | Test malformed diffs, forbidden paths, syntax errors and check timeouts using inert text. Verify model output cannot override failures and no repository code runs. |
-| 15 | Durable human approval node, authenticated review UI and decision audit (F09). | Pause, restart and resume the same run. Reject forged decisions, stale diffs and duplicate approvals. Confirm rejection is terminal and no write client is available yet. |
-| 16 | GitHub PR execution node with a dedicated branch, idempotent recovery and PR link (F10). | Mock denial, permission loss, base movement, branch conflict, concurrent submission and a timeout after PR creation. Verify one approved PR, zero denied writes and no merge. |
+| 13 | Triage Agent, typed run state, checkpoints and a user-initiated investigation job (F02, F05). | Verify a repeatable summary, recorded urgency rationale, bounded model calls and recoverable provider failure. |
+| 14 | Investigation Agent, read-only retrieval tools and an evidence view (F05, F06). | Compare diagnoses with labeled cases. Reject invented references. Test insufficient evidence, conflicting releases and instructions embedded in logs. |
+| 15 | Fix Agent, versioned proposals and a complete diff view (F07). | Verify the patch targets the pinned base and cites its rationale. Confirm missing evidence prevents a proposal and no GitHub write occurs. |
+| 16 | Validation Agent with mandatory deterministic static checks and an explanatory report (F08). | Test malformed diffs, forbidden paths, syntax errors and check timeouts using inert text. Verify model output cannot override failures and no repository code runs. |
+| 17 | Durable human approval node, authenticated review UI and decision audit (F09). | Pause, restart and resume the same run. Reject forged decisions, stale diffs and duplicate approvals. Confirm rejection is terminal and no write client is available yet. |
+| 18 | GitHub PR execution node with an approval-bound job, dedicated branch, idempotent recovery and PR link (F10). | Mock denial, permission loss, base movement, branch conflict, concurrent submission and a timeout after PR creation. Verify one approved PR, zero denied writes and no merge. |
 
 **Exit condition** — all six nodes work together. A real PR demonstration requires a designated repository and explicit approval of that specific patch.
 
@@ -54,10 +63,10 @@ Add each node to the same graph. End the graph at the latest implemented node un
 
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
-| 17 | Read-only incident chat with evidence links and bounded history (F11). | Verify grounded follow-ups, missing-context responses, project isolation and refusal of approval or publication through chat. |
-| 18 | Repeatable evaluation runner, per-run usage and Recharts dashboard (F12). | Compare labeled cases across prompt versions. Reconcile retry totals, missing usage, failure counts and latency separately from human review time. |
-| 19 | Complete local Docker Compose setup, GitHub Actions checks, setup guide and synthetic demo (F01–F12). | Follow the guide from a clean checkout. Run trusted tests and the [end-to-end demonstration](PROJECT_SPEC.md#end-to-end-demonstration) with simulated providers by default. Record any live paths left unverified. |
-| 20 | Optional hosted demo readiness for Vercel, Render and Supabase. | Check memory, startup time, quotas, secrets, data retention, callback URLs and rollback instructions. Document any free-tier limits and retain a local fallback. |
+| 19 | Read-only incident chat with queued replies, evidence links and bounded history (F11). | Verify grounded follow-ups, missing-context responses, project isolation and refusal of approval or publication through chat. |
+| 20 | Repeatable evaluation runner, per-run usage and Recharts dashboard (F12). | Compare labeled cases across prompt versions. Reconcile retry totals, missing usage, failure counts and latency separately from human review time. |
+| 21 | Complete local Docker Compose setup, GitHub Actions checks, setup guide and synthetic demo (F01–F12). | Follow the guide from a clean checkout. Run trusted tests and the [end-to-end demonstration](PROJECT_SPEC.md#end-to-end-demonstration) with simulated providers by default. Record any live paths left unverified. |
+| 22 | Optional hosted demo readiness for Vercel, Render and Supabase. | Check memory, startup time, quotas, secrets, data retention, callback URLs and rollback instructions. Document any free-tier limits and retain a local fallback. |
 
 **Exit condition** — the portfolio demo is reproducible, explains the evidence and limitations, and reports measured results. Hosting is a separate manual decision. The plan includes no automatic production deployment.
 

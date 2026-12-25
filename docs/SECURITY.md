@@ -2,6 +2,32 @@
 
 These are design requirements for the MVP. No controls have been implemented or tested yet. The most important failure cases are disclosure across projects, execution of untrusted code and GitHub writes beyond the owner's decision.
 
+## Threat model
+
+Protect owners' identities, private telemetry, repository source, derived embeddings, provider credentials, usage budgets and the integrity of each approval. Assume a hostile sender can control log text, a repository can contain malicious content, an authenticated owner can guess another project's IDs and an external call can succeed even when its response is lost. The model has no authority to change application policy.
+
+| Trust boundary and failure | Required control | Verification case |
+| --- | --- | --- |
+| SDK to FastAPI. A leaked key floods ingestion or attempts to read private data. | Scope the key to one project and one operation. Bound body size, rates and retention. Allow rotation. | Send with a revoked key, attempt an owner route with a valid key and exceed the project quota. |
+| Browser to API. A forged token or resource ID reads another tenant's data. | Verify Supabase identity, then check ownership for the selected project and child resource. | Request another project's event, index, chat, review and job with known IDs. Expect no content or existence disclosure. |
+| OAuth return to backend. An attacker substitutes a GitHub installation or links a different account. | Consume single-use state, compare verified identities and enumerate authorized installations server-side. | Replay a callback and present an unrelated installation ID. Neither creates a binding. |
+| Repository and events to model. Embedded instructions request data exfiltration or privileged actions. | Delimit untrusted evidence, allow only scoped tools and validate all outputs. Keep credentials out of prompts. | A source comment requests another project's files. Confirm that no tool can retrieve them. |
+| Model to browser or parser. Malicious Markdown, links or diffs cause execution or resource exhaustion. | Escape rendered content, restrict link schemes, reject active embeds and enforce bounded static checks. | Inspect inert fixtures with unsafe paths, HTML and oversized patches. No repository code may execute. |
+| Job to database. A stale worker publishes results after revocation or another claim. | Bind jobs to a project and immutable target. Check current authorization and the live lease at completion. | Expire a lease mid-index and disconnect the binding. The worker cannot make its snapshot visible. |
+| Review to GitHub. A changed base, replay or lost response publishes an unintended change. | Bind a single decision to the exact snapshot. Recheck before writes and reconcile ambiguous responses. | Change the target, double-submit approval and simulate a timeout after PR creation. Reject stale work and never open a duplicate PR. |
+
+**Residual risk.** Redaction can miss sensitive text, static validation cannot predict runtime behavior and a repository owner may have configured CI with side effects. An external write can race a remote permission or branch change. Record partial results, stop on uncertainty and require human review. Use synthetic demo data until the controls and deletion behavior are verified.
+
+## Tenant isolation
+
+Each project is a tenant, even if one person owns two projects. Apply [authorization on every request](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request). The following rules apply across [FastAPI, jobs and storage](DATA_AND_JOBS.md).
+
+1. **Resolve a trusted scope.** A verified Supabase subject selects an owned project. An ingestion key selects exactly its stored project. Never trust an owner ID, thread ID or repository grant from a request body.
+2. **Constrain every lookup.** Require project plus resource ID, including for nested records, aggregate metrics and pagination. Composite foreign keys reject cross-project links. Vector candidates must match project, active binding and pinned index before ranking. Never retrieve global neighbors and filter them in the browser.
+3. **Limit database access.** Use a restricted runtime role and a separate migration role. Keep business and checkpoint tables outside exposed schemas. If any table is exposed, enable row-level security with explicit least-privilege policies. Test through the actual runtime role. A privileged connection must still scope its queries.
+4. **Propagate and revalidate.** A runner reloads its project and typed target, checks the initiating actor and current authorization, and verifies the lease before saving results. Only a cleanup handler may process a revoked binding, solely to delete data. Never reuse cached user results, embeddings or checkpoints across projects.
+5. **Revoke immediately.** Stop new reads and writes, invalidate cached evidence and waiting reviews, cancel queued source work and block stale completions. Purge source-derived records asynchronously. Recheck before any further side effect if an external operation was already underway.
+
 ## Who may do what
 
 | Caller | Permitted actions | Required checks |
@@ -19,7 +45,7 @@ Recheck access before serving indexed evidence, invoking AI on source or publish
 ## Protect application and source data
 
 - Keep GitHub App keys, installation tokens, database credentials, privileged Supabase credentials and Groq keys on the server. Use local environment variables and managed deployment secrets. Commit only sanitized examples. Never expose secrets through browser bundles, SDK responses, traces or learning notes.
-- Use TLS for remote traffic, restrict browser origins and redirects, and protect cookie-authenticated mutations against cross-site requests. Rate-limit ingestion and costly model and indexing operations by project.
+- Use TLS for remote traffic. Allow browser requests only from configured dashboard origins and restrict redirects to exact approved destinations. Protect Next.js cookie-based session actions against cross-site requests. Allow only required CORS methods and headers and expose response headers used by the client, including `ETag`, `Location`, `Retry-After` and `X-Request-ID`. Rate-limit ingestion and costly model and indexing operations by project.
 - Redact in the SDK and again at the API boundary. Exclude request bodies, headers, cookies, environment variables and local variable values by default. Scrub credentials, personal data and identifiers embedded in messages and paths. Follow [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
 - Keep application tables private to the backend. Restrict grants and enable [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) on exposed Supabase tables. Apply ownership filters before vector search, including in privileged server operations. Scope caches and checkpoints as carefully as database records.
 - Explain what leaves the system before enabling AI for a project. Send Groq only the minimum sanitized evidence needed. Exclude suspected secrets from indexing, prompts, patches and PR text. Keep embeddings local to the application and its database. Use synthetic data for demos and evaluations.

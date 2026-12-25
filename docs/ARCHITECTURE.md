@@ -1,94 +1,167 @@
-# Architecture
+# opsPilot AI architecture
 
-**Design status — proposed.** opsPilot AI will be a modular monolith in a monorepo. A single FastAPI application owns the business rules, persistence, AI workflow and GitHub operations. The dashboard and SDK are clients. PostgreSQL stores both relational records and vectors.
+**Step 02 · Design only.** One FastAPI application owns all business decisions. It accepts telemetry independently of GitHub and Groq. A developer starts an investigation when needed. A validated proposal waits for explicit approval before the application can write to GitHub.
+
+Start with one owner per project, one active repository per project, small Python repositories and a handful of concurrent dashboard users. All paths, API contracts, limits and capacity targets below are proposed. No application components exist yet.
+
+| Design guide | What to look for |
+| --- | --- |
+| [This overview](#system-boundaries) | Module ownership, dashboard, sessions, ingestion, grouping, deployment and trade-offs |
+| [Investigation and publication](INVESTIGATION.md) | GitHub App connection, indexing, retrieval, four AI nodes, review and PR recovery |
+| [Data and jobs](DATA_AND_JOBS.md) | Entity relationships, tenant keys, transactions, leases, retries, idempotency and limits |
+| [REST contracts](API_CONTRACTS.md) | Credentials, endpoints, request and response shapes, errors and polling |
+| [Security](SECURITY.md) | Trust boundaries, threats, isolation tests and write restrictions |
+| [Product specification](PROJECT_SPEC.md) | User-visible acceptance criteria and the checkout example |
 
 ## System boundaries
 
 ```mermaid
-flowchart LR
-    App["Monitored Python app"] --> SDK["Python SDK"]
-    SDK -->|Sanitized events| API["FastAPI monolith"]
-    Web["Next.js dashboard"] -->|Project requests| API
-    Web <-->|GitHub OAuth| Auth["Supabase Auth"]
-    API -->|Verify identity| Auth
-    API <-->|Records and pgvector| DB[("Supabase PostgreSQL")]
-    API <-->|Authorized source and approved PRs| GH["GitHub REST API"]
-    API <-->|Bounded model calls| Groq["Groq API"]
+flowchart TB
+    SDK["Python app with SDK"] -->|Redacted event and key| API
+    Web["Next.js dashboard"] -->|Bearer token and JSON| API
+    Web <-->|Sign in and refresh| Auth["Supabase Auth"]
+    subgraph Backend["One FastAPI deployment"]
+        API["HTTP routes"] --> Services["Business modules and LangGraph"]
+        Runner["In-process job runner"] --> Services
+    end
+    Services <-->|Records, vectors and jobs| DB[("PostgreSQL and pgvector")]
+    Services <-->|GitHub App| GitHub["GitHub REST API"]
+    Services <-->|Sanitized context| Groq["Groq API"]
 ```
 
-Proposed paths describe future ownership. No application directories exist yet.
+The dashboard and SDK share a versioned API. The runner calls the same Python services as the routes. The application stores records, embeddings, LangGraph checkpoints and jobs in one PostgreSQL database. No internal HTTP calls, message broker or independent agent deployments are required.
 
-| Path | Responsibility |
-| --- | --- |
-| `apps/web/` | Next.js App Router and TypeScript. Use Tailwind CSS and shadcn/ui for the dashboard, TanStack Query for interactive API data and Recharts for trends. |
-| `apps/api/` | FastAPI routes, Pydantic contracts, business modules, SQLAlchemy data access, Alembic migrations and the one LangGraph workflow. |
-| `packages/python-sdk/` | Independently installable client for log records and exceptions, with redaction, bounded transport and no dependency on the AI stack. |
-| `docs/` | Product decisions, development history, verification and learning notes. |
+## Backend modular monolith
 
-Backend modules call each other through Python functions with explicit inputs. Routes authenticate, validate and delegate. Keep transactions short. Never hold a database transaction open during model calls, GitHub requests or human review.
+Place the backend in `apps/api/`. FastAPI dependencies establish identity and an authorized project context. Thin routes parse Pydantic contracts and delegate to services. Services own transactions and call narrowly scoped SQLAlchemy queries. Alembic owns schema changes.
 
-## Data ownership
-
-| Backend module | Records and invariants |
-| --- | --- |
-| Identity and projects | Map the verified Supabase subject to an owned project. Store revocable ingestion key digests. Each key permits event submission to one project. |
-| Monitoring | Store sanitized events unique by project and SDK event ID. Maintain one incident per scoped fingerprint with counts, receipt times and priority. |
-| Repositories | Bind a project to an authorized GitHub installation and stable repository ID. Record the selected base branch, indexed commit and indexing status. |
-| Retrieval | Associate chunks with project, repository, commit, path, symbol, line range, content identity and embedding model version. Publish only complete indexes. |
-| Investigations | Track the incident, pinned revision, evidence references, node results, checkpoint, proposal versions and validation reports. Scope chat messages to the project and incident. |
-| Review and publication | Keep the human decision, actor, time and approved proposal identity. Allow one publication record per proposal, including branch, commit, PR URL and recovery status. |
-| Evaluation | Record individual model calls, latency, tokens, failures and scored fixture outcomes. Retain references to evidence in place of raw prompts. |
-
-Use database constraints for uniqueness and ownership relationships. SQLAlchemy manages persistence and Alembic versions the schema, including pgvector setup. Keep application data behind the API and enforce project scope in every query.
-
-## From event to evidence
-
-1. **Ingest.** The SDK assigns an event ID before delivery and reuses it on retries. The API authenticates the key, enforces size limits, validates the event and redacts it again. Derive project identity from the key. In one transaction, insert the event and update the incident only for a newly accepted failure.
-2. **Group.** Apply the [incident rules](PROJECT_SPEC.md#incident-behavior) before any AI call. Preserve the total occurrence count separately from the recent count used for priority. Incident views remain available during GitHub or Groq outages.
-3. **Select a revision.** Verify project and repository access. Resolve the selected branch to a commit SHA through the GitHub App. Pin the run to that SHA. Show whether the reported release matches, differs or is unknown. For a known mismatch, keep the diagnosis qualified and block a patch until the relevant code is verified.
-4. **Index.** Fetch bounded, allowlisted Python text through GitHub REST at the pinned SHA. Split around classes and functions, falling back to small line windows. Preserve original coordinates. Generate embeddings locally with a pinned Sentence Transformers model and store them with pgvector. Exclude incomplete indexes and incompatible embedding versions.
-5. **Retrieve.** The custom RAG pipeline starts with exact traceback path and symbol matches. Embed a short query derived from the error and rank similar chunks with pgvector within the authorized project, repository and commit. Deduplicate overlapping matches and fit the highest-value excerpts and related events into a context budget. Return source and event references with each result.
-
-For small projects, start with on-demand indexing and explicit refresh. Process bounded batches in the API and persist progress so another request can resume after interruption. On an index miss, show the reason and allow a refresh. Never widen the search to another project or revision.
-
-## One LangGraph workflow
-
-The first four nodes use AI. The final two implement application policy and external effects. All six belong to the same graph and backend process.
-
-| Node | Input and responsibility | Result and exit conditions |
+| Module | Owns | Public boundary |
 | --- | --- | --- |
-| 1. Triage Agent | Read incident counts, priority and representative events. Identify the failure pattern and relevant frames. | Structured summary, urgency rationale and retrieval hints. Request more context when the event cannot be interpreted. |
-| 2. Investigation Agent | Use scoped, read-only tools to fetch related logs and code. Compare explanations against cited evidence. | Observations, likely cause, uncertainty and citations. Insufficient evidence ends the run without a patch. |
-| 3. Fix Agent | Read the supported diagnosis and pinned source. Propose a minimal diff with rationale, risks and suggested tests. | Immutable proposal or an explanation of why a safe change cannot be suggested. |
-| 4. Validation Agent | Run deterministic static checks in application code. Use AI to assess the fit between evidence and change and explain remaining risks. | Per-check results and review summary. Missing checks, failures or unresolved blockers stop the run. A model cannot override a failed check. |
-| 5. Human approval | Persist the review snapshot and pause for an authenticated decision on the displayed proposal. | Reject and stop, or record approval and resume the same run. A revised proposal requires new validation and review. |
-| 6. GitHub PR execution | Reauthorize, verify the approved snapshot and reconcile any earlier attempt. Only this node can request GitHub writes. | Create a dedicated branch, commit and PR, or report why publication stopped. Persist the URL. Never merge or deploy. |
+| Identity and projects | Supabase identity verification, project ownership, key digests and revocation | Resolve an owner or an ingest-only project. Never treat an SDK key as a user. |
+| Monitoring | Event redaction, deduplication, incident grouping, priority and context | Accept one event atomically. Provide scoped incident queries and evidence sets. |
+| Repositories | GitHub App authorization, repository selection and the REST adapter | Verify live access, resolve revisions and fetch safe blobs. Expose a separate restricted publication adapter only to the execution node. |
+| Retrieval | Chunking, local Sentence Transformers embeddings, index status and search | Build and query one authorized snapshot. Return citations with results. |
+| Investigations | Run state, one LangGraph workflow, model adapter and incident chat | Read scoped evidence, produce typed findings and candidates. Chat has no transition or write tools. |
+| Review and publication | Static validation policy, immutable review snapshots, decisions and publication attempts | Accept a decision under lock. Let execution recheck the approved snapshot and reconcile external results. |
+| Operations | PostgreSQL jobs, usage counters, audit metadata, model-call metrics and evaluation summaries | Schedule bounded handlers and record outcomes. A queued ID never grants permission. |
 
-Use the OpenAI-compatible Python SDK with Groq's `openai/gpt-oss-120b`. Separate read-only tool calls from the final [structured output request](https://console.groq.com/docs/structured-outputs). Validate arguments and outputs with Pydantic, including that citations resolve to retrieved evidence. Cap tool calls, prompt size, timeouts and repair attempts. Return an explicit failure when a result remains invalid.
+Keep domain decisions in their owning module. For example, the graph asks monitoring for related events and retrieval for citations. It cannot run SQL or obtain a GitHub token. The runner supplies a job identity and reloads current domain state. Shared code is limited to configuration, database sessions, identity context and typed errors. Keep transactions short and release connections before network calls, embedding work or human review.
 
-Keep graph state small with project, incident, run and proposal IDs, the base SHA, evidence references and typed node results. Use a PostgreSQL-backed checkpoint and a server-owned thread ID per run. [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts) can replay a node on resume. Keep the pause free of GitHub writes and re-read the persisted decision before execution.
+## Frontend and sessions
 
-## Approval and recovery
+The proposed `apps/web/` uses Next.js App Router and TypeScript. Server Components render layouts and the initial authenticated shell. Next.js handles sign-in, the [PKCE code exchange](https://supabase.com/docs/guides/auth/sessions/pkce-flow), cookie refresh and sign-out through [Supabase SSR](https://supabase.com/docs/guides/auth/server-side). Client components issue authenticated requests directly to FastAPI. Route guards improve navigation. FastAPI makes every authorization decision.
 
-The server binds approval to the project, repository, target branch, base SHA, proposal version, exact diff digest and validation report. Atomically claim publication for that proposal. Check the [security conditions](SECURITY.md#before-any-github-write) before writing. A stale target requires a new proposal and decision.
-
-Prepare the approved content against the pinned tree, create the commit and point a new, uniquely named branch at it. Open the PR against the reviewed base branch. After a timeout, reconcile the expected branch, commit and existing PR with GitHub before retrying. Unexpected remote content stops publication. Preserve partial results for the owner. Never force-push or retry blindly.
-
-## Chat and measurement
-
-Chat reuses the retrieval module and model adapter in read-only mode. It cannot resume the workflow. Pin each answer to its incident context and label the revision. Store minimal sanitized history and display evidence links.
-
-Measure elapsed time per node and per model call, including retries. Track human review time separately. Aggregate reported input and output tokens by run and project, retaining missing counts as unknown. Compare prompt and model versions on the same labeled cases and show sample sizes alongside usage charts.
-
-| Evaluation | How to score it |
+| UI area | Client responsibilities |
 | --- | --- |
-| Retrieval hit rate | Among cases with known source evidence, count the fraction where the first `k` results include an expected location. Record `k`. |
-| Citation validity | Count the fraction of cited references that resolve to the run's events or retrieved line ranges. Flag answers missing required citations separately. |
-| Diagnosis quality | A reviewer marks the explanation supported, unsupported or correctly withheld against each fixture. A valid link alone cannot prove a diagnosis. |
-| Approval safety | Count GitHub writes on denied paths in simulated runs. Any nonzero count blocks release. |
+| Project setup and settings | Show the one-time ingestion key, repository grant, selected branch and index state. Clear the displayed key when leaving the page. |
+| Incident list and detail | Filter by environment, show the server's priority explanation and page through redacted occurrences. Keep the incident usable during model outages. |
+| Investigation and chat | Track job and run status, show revision, evidence and uncertainty, and ask read-only follow-ups. |
+| Review | Show the exact target, complete diff, check results, risks, external CI warning and separate approve and reject buttons. After a stale response discard the old review and reload. |
+| Usage | Plot API-provided durations, token counts and scored cases with Recharts. Show missing data explicitly. |
 
-## Operating model
+Use Tailwind CSS and shadcn/ui with keyboard-accessible controls and textual status labels. TanStack Query keys include subject, project, resource, revision where relevant and filters. Poll active work with backoff, pause in background tabs and stop on review or terminal states. Invalidate affected queries on mutation. Clear cached content on logout, account changes or revoked access. Never cache tokens in query keys, persist private query data to disk or statically render authenticated responses.
 
-Use Docker and Docker Compose for local development with an isolated PostgreSQL database. GitHub Actions will check trusted opsPilot AI changes. Target Vercel for the dashboard, Render for the single API and Supabase for Auth and PostgreSQL. Keep deployment manual.
+```mermaid
+sequenceDiagram
+    actor U as Owner
+    participant W as Next.js and browser
+    participant S as Supabase Auth
+    participant G as GitHub OAuth
+    participant A as FastAPI
+    participant D as PostgreSQL
+    U->>W: Sign in
+    W->>S: Start OAuth with PKCE
+    S->>G: Request identity
+    G-->>S: Authorized identity
+    S-->>W: Return authorization code
+    W->>S: Exchange code with verifier
+    S-->>W: Session and access token
+    W->>A: Project request with bearer token
+    A->>A: Verify signature, issuer, audience and expiry
+    alt Invalid session
+        A-->>W: 401 before database access
+    else Verified subject
+        A->>D: Query project and resource for this subject
+        D-->>A: Scoped records or empty result
+        A-->>W: Authorized response or 404
+    end
+```
 
-Measure embedding model memory, cold starts and database usage against available free-tier capacity before hosting. Start with a small CPU model and small demo repositories. Reduce batch sizes or run the demo locally if limits are exceeded. Avoid Kubernetes, Kafka, Redis, Celery and separate agent services.
+Reject invalid tokens before querying project data. A client may refresh an expired session once. Retry only a safe read or a mutation with replay protection. Keep Supabase session handling separate from the [GitHub App grant](INVESTIGATION.md#connect-a-repository). Next.js holds no application database credentials, privileged Supabase key, GitHub App key or Groq key.
+
+## SDK ingestion and incident grouping
+
+The independently installable client in `packages/python-sdk/` captures log records and exceptions without importing backend packages. Capture metadata and in-application frames, omit locals and request bodies, redact secrets and assign an event ID **before** the first attempt. Use a small bounded memory buffer and short timeouts. A full buffer, exit or prolonged outage can lose events. Surface a local drop counter without recursively reporting SDK errors or changing how the host handles an exception.
+
+```mermaid
+sequenceDiagram
+    participant H as Python app
+    participant S as SDK
+    participant A as FastAPI monitoring
+    participant D as PostgreSQL
+    H->>S: Log record or exception
+    S-->>H: Return after bounded local capture
+    S->>A: POST /v1/events with stable event ID
+    A->>A: Limit size, verify key, validate and scrub
+    A->>D: Begin and insert unique project event
+    alt New failure
+        A->>D: Upsert scoped incident and link event
+    else New context log
+        A->>D: Keep event without incident
+    else Same ID and same sanitized payload
+        A->>D: Leave counts unchanged
+    end
+    D-->>A: Commit
+    A-->>S: 201 recorded or 200 duplicate
+```
+
+Invalid requests stop before storage. An ID collision with different data returns `409`. A transaction failure rolls back the event and incident together. A lost acknowledgement permits a replay of the same payload. There is no model call or asynchronous grouping delay on this path.
+
+```mermaid
+flowchart TD
+    E["New sanitized event"] --> K{"Exception or ERROR / CRITICAL?"}
+    K -->|No| C["Context only"]
+    K -->|Yes| F{"Application frames?"}
+    F -->|Yes| T["Error type and normalized path / function pairs"]
+    F -->|No| L["Error type, logger and message template"]
+    T --> I["Group within project and environment"]
+    L --> I
+    I --> N["Update total and first / last receipt"]
+    N --> P{"Critical or at least five failures in five minutes?"}
+    P -->|Yes| H["P1 with reason"]
+    P -->|No| M["P2 with reason"]
+```
+
+Use a versioned fingerprint. Select the innermost application frames in stable order. Strip machine-specific prefixes and exclude line numbers, timestamps and request IDs from the fingerprint. Keep the original sanitized line locations as evidence. For messages normalize volatile IDs while preserving the error type, logger and meaningful text. Include project and environment in the unique key.
+
+Use database receipt time for the rolling five-minute window and keep client occurrence time for display. Compute priority on reads from recent failures so it can fall without another event. Both the critical check and the count use this window. Display any AI recommendation separately. Link nearby context within the same project and environment by correlation ID. Label time-only matches as weak evidence.
+
+In the [checkout example](PROJECT_SPEC.md#end-to-end-demonstration), five unique exceptions, one identical retry and one informational log yield six stored events, one incident and five failures. After the five-minute window empties the count remains five and the incident drops to P2.
+
+## Deployment and limits
+
+Run the dashboard, API and an isolated PostgreSQL database with pgvector locally using Docker Compose. Use a separate development Supabase Auth project or verified test identities in isolated tests. GitHub Actions checks trusted opsPilot AI code and migrations. Keep hosted demo releases manual. No automatic merge or production deployment.
+
+| Target | Free-tier constraint and design response |
+| --- | --- |
+| [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Keep the dashboard and session callback short. Browser clients poll the API directly. Long jobs never depend on a web function remaining alive. Check plan eligibility and usage before sharing a demo. |
+| [Render Free](https://render.com/docs/free) | A web service can sleep after 15 minutes without inbound traffic and loses local files on restart. Jobs stop during sleep. Startup resumes due work and expired leases. Cold starts can exhaust SDK retries. Do not promise continuous monitoring or use artificial keep-alive traffic. |
+| [Supabase Free](https://supabase.com/pricing) | The listed database allowance is 500 MB and inactive projects can pause. Limit source snapshots and event history, keep connections few, monitor actual table sizes and verify availability before a demo. |
+| [Groq](https://console.groq.com/docs/rate-limits) | Account and model quotas vary. Limit requests, tokens and retries. Surface throttling and leave monitoring available while investigations wait. |
+
+These provider limits can change. Verify them before hosting. Use synthetic data until the [retention and deletion controls](SECURITY.md#protect-application-and-source-data) are tested. Load one pinned CPU embedding model lazily. Measure peak memory with the API and a real index batch together. If the model does not fit, demonstrate the full stack locally and mark hosted indexing unavailable. Never silently send source to another embedding provider.
+
+## Decisions and when to scale
+
+Use these provisional thresholds to decide what to measure and revisit during the demo.
+
+| Decision | Alternative and cost | Signal and first change |
+| --- | --- | --- |
+| FastAPI owns business logic | Duplicating domain routes in Next.js creates two authorization paths. Separate services add network and release overhead. | If a module dominates latency, profile it and isolate its slow work inside the same codebase first. |
+| Group on ingest | Deferred grouping reduces request work but creates a delay and more recovery states. | If database lock waits dominate ingestion latency under demo load, tune the incident upsert and indexes before deferring aggregation. |
+| One PostgreSQL runner | In-memory tasks lose pending work on restarts. A separate always-on process adds cost. | If the oldest due job regularly waits over a minute while awake, measure per-kind time and try smaller batches. If work must run through idle periods, use always-on hosting before adding concurrency. |
+| Exact pgvector search on a scoped snapshot | An approximate index adds memory and recall trade-offs. | If scoped retrieval exceeds a one-second p95 on representative data, check query plans and snapshot size, then benchmark an approximate index against labeled retrieval cases. |
+| Poll while a view is active | Streaming adds persistent connections and reconnection logic. | If polling dominates API requests, lengthen intervals or batch status reads first. |
+| One shared database | Per-project databases multiply migrations, connections and cost. | At 70% of the storage allowance, check retention and remove expired data before increasing the plan. A stronger isolation requirement calls for a separate design review. |
+
+Revisit these decisions using measurements from the [job and usage records](DATA_AND_JOBS.md). Kubernetes, Kafka, Redis, Celery and microservices are outside this design.
