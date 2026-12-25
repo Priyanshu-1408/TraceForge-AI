@@ -1,0 +1,61 @@
+# Local configuration and secrets. Keep sanitized examples versionable.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+.secrets/
+
+# Python environments, bytecode, tooling and packaging
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Node.js, Next.js, TypeScript and browser tests
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+.vercel/
+
+# Local database volumes, model caches and private runtime artifacts
+/supabase/.temp/
+/supabase/.branches/
+/pgdata/
+/.data/
+/.local/
+.cache/
+*.log
+*.log.*
+*.dump
+
+# Editor and operating system files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
