@@ -1,8 +1,8 @@
 # opsPilot AI progress
 
-**Last updated 2026-12-25** · Step 02 architecture design · **0 implementation steps completed**
+**Last updated 2026-12-26** · Step 03 complete · Monorepo setup
 
-The workspace contains planning documents, repository instructions and ignore rules. There is no application code, test suite, database schema, provider connection, CI workflow or deployment.
+The workspace contains the system design, dependency locks, development tools and repository tests. There is no running application, database schema, provider connection, active CI workflow or deployment.
 
 ## Documentation baseline
 
@@ -39,10 +39,23 @@ The workspace contains planning documents, repository instructions and ignore ru
 
 **Open items.** The hosting budgets and proposed thresholds need measurement. Runtime checks for isolation, retries and approval remain work for the relevant implementation steps. No blocker remains for the architecture design.
 
+## Step 03 · Monorepo setup
+
+**2026-12-26 · Complete.** [Setup guide](../README.md#local-setup) · [Learning note](learning/STEP_03.md)
+
+- Created `frontend/`, `backend/`, `sdk/`, `demo-app/`, `evaluations/` and `.github/workflows/`. Kept existing documentation in `docs/` and aligned the architecture paths with the requested layout.
+- Configured the Python 3.12 backend with uv, the Node 24 LTS workspace with npm, Ruff, Biome, EditorConfig, Git exclusions and three sanitized environment templates. Kept UI, database and AI dependencies deferred.
+- Documented setup for Windows and Linux/macOS. The health endpoint moved to Step 04 so this step stays limited to the repository foundation. Later planned steps follow in their existing order.
+
+### Step 03 verification
+
+- Windows PowerShell with Python 3.12.16, uv 0.14.0, Node 24.24.0 and npm 11.21.3. The reference tools were installed locally under ignored `.local/` without changing system defaults.
+- `uv lock --project backend --check` succeeded. FastAPI, Pydantic and Uvicorn imported at their pinned versions.
+- `npm.cmd run setup` succeeded, including an offline repeat using cached dependencies. Both lockfile hashes remained unchanged.
+- `npm.cmd test` passed all four setup tests. The initial formatting check flagged a workspace array and Biome reported a deprecated setting. Both were corrected. `npm.cmd run format` and `npm.cmd run check` then passed with Ruff, Biome and all four tests.
+- Reviewed 24 intended files. Parsed the JSON and TOML configurations and resolved 98 internal links across 14 Markdown files. All nine required learning sections are present.
+- No remaining setup blocker. Linux and macOS instructions have not been run on those systems. There are no application tests or active service integrations yet.
+
 ## Next planned step
 
-[Step 03](DEVELOPMENT_PLAN.md#phase-1--establish-the-service-boundary) proposes a minimal FastAPI health endpoint and a focused test. It has not started.
-
-## Implementation history
-
-No implementation entries yet. Record the date, number, status, changed behavior, checks actually run and outcomes, unresolved blockers and next action for each future step. Link the corresponding `docs/learning/STEP_XX.md` note.
+[Step 04](DEVELOPMENT_PLAN.md#phase-1--establish-the-service-boundary) proposes the minimal FastAPI health endpoint and its focused test. It has not started.

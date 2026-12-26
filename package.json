@@ -1,0 +1,23 @@
+{
+  "name": "opspilot-ai",
+  "private": true,
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": "24.x",
+    "npm": "11.x"
+  },
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "setup": "npm ci --ignore-scripts && uv sync --project backend --locked",
+    "lint": "uv run --project backend --locked ruff check backend sdk demo-app evaluations tests && biome lint package.json biome.json frontend",
+    "format": "uv run --project backend --locked ruff format backend sdk demo-app evaluations tests && biome format --write package.json biome.json frontend",
+    "format:check": "uv run --project backend --locked ruff format --check backend sdk demo-app evaluations tests && biome format package.json biome.json frontend",
+    "test": "uv run --project backend --locked python -m unittest discover -s tests -v",
+    "check": "npm run lint && npm run format:check && npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12"
+  }
+}

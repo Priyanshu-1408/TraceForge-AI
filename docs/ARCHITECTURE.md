@@ -1,8 +1,8 @@
 # opsPilot AI architecture
 
-**Step 02 · Design only.** One FastAPI application owns all business decisions. It accepts telemetry independently of GitHub and Groq. A developer starts an investigation when needed. A validated proposal waits for explicit approval before the application can write to GitHub.
+**System design.** One FastAPI application owns all business decisions. It accepts telemetry independently of GitHub and Groq. A developer starts an investigation when needed. A validated proposal waits for explicit approval before the application can write to GitHub.
 
-Start with one owner per project, one active repository per project, small Python repositories and a handful of concurrent dashboard users. All paths, API contracts, limits and capacity targets below are proposed. No application components exist yet.
+Start with one owner per project, one active repository per project, small Python repositories and a handful of concurrent dashboard users. Step 03 established the top-level directories and tooling. API contracts, limits and capacity targets remain proposed. No application features exist yet.
 
 | Design guide | What to look for |
 | --- | --- |
@@ -33,7 +33,7 @@ The dashboard and SDK share a versioned API. The runner calls the same Python se
 
 ## Backend modular monolith
 
-Place the backend in `apps/api/`. FastAPI dependencies establish identity and an authorized project context. Thin routes parse Pydantic contracts and delegate to services. Services own transactions and call narrowly scoped SQLAlchemy queries. Alembic owns schema changes.
+The backend lives in `backend/`. FastAPI dependencies establish identity and an authorized project context. Thin routes parse Pydantic contracts and delegate to services. Services own transactions and call narrowly scoped SQLAlchemy queries. Alembic owns schema changes.
 
 | Module | Owns | Public boundary |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Keep domain decisions in their owning module. For example, the graph asks monito
 
 ## Frontend and sessions
 
-The proposed `apps/web/` uses Next.js App Router and TypeScript. Server Components render layouts and the initial authenticated shell. Next.js handles sign-in, the [PKCE code exchange](https://supabase.com/docs/guides/auth/sessions/pkce-flow), cookie refresh and sign-out through [Supabase SSR](https://supabase.com/docs/guides/auth/server-side). Client components issue authenticated requests directly to FastAPI. Route guards improve navigation. FastAPI makes every authorization decision.
+The dashboard in `frontend/` will use Next.js App Router and TypeScript. Server Components render layouts and the initial authenticated shell. Next.js handles sign-in, the [PKCE code exchange](https://supabase.com/docs/guides/auth/sessions/pkce-flow), cookie refresh and sign-out through [Supabase SSR](https://supabase.com/docs/guides/auth/server-side). Client components issue authenticated requests directly to FastAPI. Route guards improve navigation. FastAPI makes every authorization decision.
 
 | UI area | Client responsibilities |
 | --- | --- |
@@ -91,7 +91,7 @@ Reject invalid tokens before querying project data. A client may refresh an expi
 
 ## SDK ingestion and incident grouping
 
-The independently installable client in `packages/python-sdk/` captures log records and exceptions without importing backend packages. Capture metadata and in-application frames, omit locals and request bodies, redact secrets and assign an event ID **before** the first attempt. Use a small bounded memory buffer and short timeouts. A full buffer, exit or prolonged outage can lose events. Surface a local drop counter without recursively reporting SDK errors or changing how the host handles an exception.
+The independently installable client in `sdk/` will capture log records and exceptions without importing backend packages. Capture metadata and in-application frames, omit locals and request bodies, redact secrets and assign an event ID **before** the first attempt. Use a small bounded memory buffer and short timeouts. A full buffer, exit or prolonged outage can lose events. Surface a local drop counter without recursively reporting SDK errors or changing how the host handles an exception.
 
 ```mermaid
 sequenceDiagram
