@@ -1,6 +1,6 @@
 # Security requirements
 
-These are design requirements for the MVP. No controls have been implemented or tested yet. The most important failure cases are disclosure across projects, execution of untrusted code and GitHub writes beyond the owner's decision.
+These are design requirements for the MVP. Step 04 tests the public API's CORS allowlist, request IDs, safe error messages and request logging. Tenant and provider controls remain planned. The most important failure cases are disclosure across projects, execution of untrusted code and GitHub writes beyond the owner's decision.
 
 ## Threat model
 
@@ -27,6 +27,12 @@ Each project is a tenant, even if one person owns two projects. Apply [authoriza
 3. **Limit database access.** Use a restricted runtime role and a separate migration role. Keep business and checkpoint tables outside exposed schemas. If any table is exposed, enable row-level security with explicit least-privilege policies. Test through the actual runtime role. A privileged connection must still scope its queries.
 4. **Propagate and revalidate.** A runner reloads its project and typed target, checks the initiating actor and current authorization, and verifies the lease before saving results. Only a cleanup handler may process a revoked binding, solely to delete data. Never reuse cached user results, embeddings or checkpoints across projects.
 5. **Revoke immediately.** Stop new reads and writes, invalidate cached evidence and waiting reviews, cancel queued source work and block stale completions. Purge source-derived records asynchronously. Recheck before any further side effect if an external operation was already underway.
+
+## Public API boundary
+
+`GET /health` checks process liveness and `GET /api/v1/info` returns only the public name and versions. Neither loads provider credentials or checks dependencies. OpenAPI and interactive docs are available for local development. Browser access uses explicitly configured origins and GET with optional `X-Request-ID`. No credentialed CORS is enabled. CORS cannot establish a caller's identity.
+
+The application logs the method, matched route template, status, elapsed time and bounded request ID. On unexpected failures it also records the exception class. Keep IDs opaque. Never log raw paths, query strings, raw bodies, arbitrary headers or exception messages. The [startup commands](../README.md#run-the-api) disable Uvicorn's separate access log. Apply the same restrictions to any future proxy logs.
 
 ## Who may do what
 

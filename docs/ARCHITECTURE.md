@@ -2,7 +2,7 @@
 
 **System design.** One FastAPI application owns all business decisions. It accepts telemetry independently of GitHub and Groq. A developer starts an investigation when needed. A validated proposal waits for explicit approval before the application can write to GitHub.
 
-Start with one owner per project, one active repository per project, small Python repositories and a handful of concurrent dashboard users. Step 03 established the top-level directories and tooling. API contracts, limits and capacity targets remain proposed. No application features exist yet.
+Start with one owner per project, one active repository per project, small Python repositories and a handful of concurrent dashboard users. Step 04 implements the FastAPI foundation with public liveness and service metadata. Monitoring, persistence, authorization and AI workflows remain planned.
 
 | Design guide | What to look for |
 | --- | --- |
@@ -33,7 +33,9 @@ The dashboard and SDK share a versioned API. The runner calls the same Python se
 
 ## Backend modular monolith
 
-The backend lives in `backend/`. FastAPI dependencies establish identity and an authorized project context. Thin routes parse Pydantic contracts and delegate to services. Services own transactions and call narrowly scoped SQLAlchemy queries. Alembic owns schema changes.
+The backend lives in `backend/`. The `app.main:create_app` factory loads Pydantic Settings and mounts the unversioned health router and the `/api/v1` router. Incoming HTTP requests pass through request ID and JSON logging middleware, CORS, then the central exception boundary before dispatch. The reverse path adds CORS and request ID headers to application errors. The two public endpoints use no external providers.
+
+For future protected endpoints, FastAPI dependencies will establish identity and an authorized project context. Thin routes parse Pydantic contracts and delegate to services. Services own transactions and call narrowly scoped SQLAlchemy queries. Alembic owns schema changes.
 
 | Module | Owns | Public boundary |
 | --- | --- | --- |
@@ -101,7 +103,7 @@ sequenceDiagram
     participant D as PostgreSQL
     H->>S: Log record or exception
     S-->>H: Return after bounded local capture
-    S->>A: POST /v1/events with stable event ID
+    S->>A: POST /api/v1/events with stable event ID
     A->>A: Limit size, verify key, validate and scrub
     A->>D: Begin and insert unique project event
     alt New failure

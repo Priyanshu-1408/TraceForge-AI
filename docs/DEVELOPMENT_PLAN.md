@@ -18,7 +18,7 @@ Steps 01 and 02 cover documentation only. Step 03 establishes the monorepo and t
 | Step | Deliverable | Verification before moving on |
 | --- | --- | --- |
 | 03 | [Monorepo setup](learning/STEP_03.md), runtime versions, dependency locks, environment examples and development commands. | Verify locked installs, Git exclusions, lint, formatting and repository tests. |
-| 04 | Minimal FastAPI application with [the health endpoint](API_CONTRACTS.md#entry-points) and a focused test. Defer databases, secrets, UI and AI. | Run the test and verify a local request returns HTTP 200 and the documented JSON body without external services. |
+| 04 | [FastAPI foundation](learning/STEP_04.md) with health and versioned info routes, settings, JSON logs, request IDs, safe errors and CORS. | Run pytest and verify both public endpoints over HTTP without credentials or dependencies on external services. |
 | 05 | SQLAlchemy session management, initial Alembic migration and disposable PostgreSQL with Docker Compose. | Apply migrations to a clean database, check rollback where supported and verify failed transactions leave no partial data. |
 | 06 | Supabase Auth with GitHub OAuth, owner-scoped projects and revocable ingestion keys (F01, F03). | Test invalid or expired tokens, a second owner's access attempt, key rotation and the inability of SDK keys to read data. |
 

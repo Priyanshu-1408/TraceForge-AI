@@ -14,7 +14,7 @@
     "lint": "uv run --project backend --locked ruff check backend sdk demo-app evaluations tests && biome lint package.json biome.json frontend",
     "format": "uv run --project backend --locked ruff format backend sdk demo-app evaluations tests && biome format --write package.json biome.json frontend",
     "format:check": "uv run --project backend --locked ruff format --check backend sdk demo-app evaluations tests && biome format package.json biome.json frontend",
-    "test": "uv run --project backend --locked python -m unittest discover -s tests -v",
+    "test": "uv run --directory backend --locked python -m pytest tests ../tests",
     "check": "npm run lint && npm run format:check && npm test"
   },
   "devDependencies": {

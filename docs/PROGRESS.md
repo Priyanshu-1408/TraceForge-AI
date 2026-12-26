@@ -1,8 +1,8 @@
 # opsPilot AI progress
 
-**Last updated 2026-12-26** · Step 03 complete · Monorepo setup
+**Last updated 2026-12-26** · Step 04 complete · FastAPI foundation
 
-The workspace contains the system design, dependency locks, development tools and repository tests. There is no running application, database schema, provider connection, active CI workflow or deployment.
+The backend serves public health and service metadata endpoints. There is no database schema, authentication, provider connection, incident workflow or deployment yet.
 
 ## Documentation baseline
 
@@ -56,6 +56,22 @@ The workspace contains the system design, dependency locks, development tools an
 - Reviewed 24 intended files. Parsed the JSON and TOML configurations and resolved 98 internal links across 14 Markdown files. All nine required learning sections are present.
 - No remaining setup blocker. Linux and macOS instructions have not been run on those systems. There are no application tests or active service integrations yet.
 
+## Step 04 · FastAPI foundation
+
+**2026-12-26 · Complete.** [Startup instructions](../README.md#run-the-api) · [Learning note](learning/STEP_04.md)
+
+- Created the modular `backend/app/` package, app factory and public `GET /health` and `GET /api/v1/info` routes. Updated the planned API prefix from `/v1` to `/api/v1`.
+- Added Pydantic Settings, an exact-origin CORS allowlist, request IDs, JSON request logs and centralized safe errors. No external credentials or environment file are required.
+- Added pytest and the FastAPI test client's HTTP dependency to the development group. The root test command now includes backend and repository tests.
+
+### Step 04 verification
+
+- On Windows with Python 3.12.16, `uv lock --project backend --check` and `uv sync --directory backend --locked` succeeded.
+- `uv run --directory backend --locked python -m pytest -q` passed 19 backend tests. `npm.cmd run check` passed Ruff and Biome lint and formatting plus all 23 tests, including the four repository checks.
+- Corrected import grouping and formatting reported by Ruff. An earlier run hit Windows permissions on temporary files and the pytest cache. The configuration test now uses the checked-in template and the two execution contexts have separate caches. The final runs completed without warnings.
+- Started Uvicorn on `127.0.0.1:8000` without credentials or a `.env` file. Verified both HTTP 200 bodies, a safe 404, matching request IDs, allowed-origin headers and JSON logs without the synthetic query value. The test server stopped after verification.
+- No blocker remains for this step. Linux and macOS execution was not tested. Health reports process liveness only.
+
 ## Next planned step
 
-[Step 04](DEVELOPMENT_PLAN.md#phase-1--establish-the-service-boundary) proposes the minimal FastAPI health endpoint and its focused test. It has not started.
+[Step 05](DEVELOPMENT_PLAN.md#phase-1--establish-the-service-boundary) proposes SQLAlchemy session management, an initial Alembic migration and disposable PostgreSQL. It has not started.

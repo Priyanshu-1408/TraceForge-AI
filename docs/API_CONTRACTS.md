@@ -2,7 +2,7 @@
 
 [Architecture](ARCHITECTURE.md) · [Data and jobs](DATA_AND_JOBS.md) · [Approval flow](INVESTIGATION.md#human-approval-and-pull-request)
 
-These are proposed contracts for the Python SDK and Next.js dashboard. No routes are implemented. FastAPI and its Pydantic models will own the OpenAPI schema. Use that schema for contract tests and client types once it exists.
+Step 04 implements `GET /health` and `GET /api/v1/info`. The remaining routes are proposals. The running server exposes its current schema at `/openapi.json` and interactive docs at `/docs`. See the [local startup instructions](../README.md#run-the-api).
 
 ## Conventions
 
@@ -14,21 +14,24 @@ These are proposed contracts for the Python SDK and Next.js dashboard. No routes
 
 ## Entry points
 
-Paths in this table are complete. Only the health route and OAuth return omit application credentials.
+Paths in this table are complete. Health and service metadata are public. The proposed OAuth callback uses single-use state. All other planned routes require an owner or ingestion credential.
+
+The server accepts one opaque `X-Request-ID` of 1–64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Missing, repeated or invalid IDs are replaced with a new UUID. Never put secrets or user data in the ID. The response header matches the request log and any JSON error. An ID has no role in authentication or deduplication.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
 | `GET /health` | Public process liveness, no dependency probes | `200` with `{"status":"ok"}` |
-| `POST /v1/events` | Ingestion key and one event | `201` recorded or `200` duplicate. Return only event ID and receipt status. |
-| `GET /v1/projects` | Owner | `200` paged projects with ID and name |
-| `POST /v1/projects` | Owner, `{name}` | `201` with `{id, name}`. Derive the owner from the session. |
-| `GET /v1/github/callback` | GitHub redirects with `code` and one-use `state` | `303` to the fixed dashboard settings page after a verified exchange. No credentials in the redirect. |
+| `GET /api/v1/info` | Public service metadata | `200` with `{"name":"opsPilot AI","version":"0.0.0","api_version":"v1"}` |
+| `POST /api/v1/events` | Ingestion key and one event | `201` recorded or `200` duplicate. Return only event ID and receipt status. |
+| `GET /api/v1/projects` | Owner | `200` paged projects with ID and name |
+| `POST /api/v1/projects` | Owner, `{name}` | `201` with `{id, name}`. Derive the owner from the session. |
+| `GET /api/v1/github/callback` | GitHub redirects with `code` and one-use `state` | `303` to the fixed dashboard settings page after a verified exchange. No credentials in the redirect. |
 
 Use the [Supabase sign-in flow](ARCHITECTURE.md#frontend-and-sessions) in Next.js. The separate GitHub App callback belongs to FastAPI. Never log its query string. Reject invalid state without binding an installation.
 
 ### Capture an event
 
-A request to `POST /v1/events` contains no project ID. Required fields are `event_id`, `occurred_at`, `environment`, `level` and `message`. Supported levels are `DEBUG`, `INFO`, `WARNING`, `ERROR` and `CRITICAL`. A log includes a logger name. A captured exception includes its type and ordered frames. Release SHA and correlation ID are optional.
+A request to `POST /api/v1/events` contains no project ID. Required fields are `event_id`, `occurred_at`, `environment`, `level` and `message`. Supported levels are `DEBUG`, `INFO`, `WARNING`, `ERROR` and `CRITICAL`. A log includes a logger name. A captured exception includes its type and ordered frames. Release SHA and correlation ID are optional.
 
 ```json
 {
@@ -58,7 +61,7 @@ Return `201` after committing the sanitized event and any incident update. An id
 
 ## Project resources
 
-Prefix every path below with `/v1/projects/{project_id}`. All require an authenticated owner. Source-derived responses additionally require a live GitHub grant. Each shorthand field list denotes a JSON object.
+Prefix every path below with `/api/v1/projects/{project_id}`. All require an authenticated owner. Source-derived responses additionally require a live GitHub grant. Each shorthand field list denotes a JSON object.
 
 | Method and suffix | Input | Success |
 | --- | --- | --- |
@@ -97,7 +100,7 @@ Use the same project prefix. Submit `Idempotency-Key: <client-uuid>` on index, r
 
 ### Start and follow a run
 
-Example request body for `POST /v1/projects/{project_id}/incidents/{incident_id}/runs` with a fresh idempotency key.
+Example request body for `POST /api/v1/projects/{project_id}/incidents/{incident_id}/runs` with a fresh idempotency key.
 
 ```json
 {"index_id": "b0000000-0000-4000-8000-000000000001"}
@@ -127,7 +130,7 @@ The only other decision is `reject`. A matching replay returns the stored decisi
 
 ## Error contract
 
-A failure contains a stable machine-readable code, safe message, request ID and retryability. Never echo the submitted event, code, secrets or raw provider error.
+Application errors use the following envelope. CORS preflight responses are handled separately by the middleware. A failure contains a stable machine-readable code, safe message, request ID and retryability. Never echo the submitted event, code, secrets or raw provider error.
 
 ```json
 {
@@ -147,6 +150,7 @@ A failure contains a stable machine-readable code, safe message, request ID and 
 | `409` | Event or command key conflict, missing current index, conflicting decision or incompatible state. Reload the resource. |
 | `412`, [`428`](https://www.rfc-editor.org/rfc/rfc6585.html#section-3) | Stale review or missing precondition. Discard the old review and require a new human action. |
 | `429` | Local rate limit. Wait at least `Retry-After` seconds. |
+| `500` | Unexpected application error. Report the request ID. No internal exception details are returned. |
 | `503` | A required service is unavailable. No authorization fallback. Retry safe operations according to the [retry policy](DATA_AND_JOBS.md#retry-and-idempotency-policies). |
 
 A provider error after a committed `202` appears on the job and resource. Never convert it into an instruction to resubmit an unverified GitHub write.

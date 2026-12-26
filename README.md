@@ -2,7 +2,31 @@
 
 opsPilot AI is a planned debugging platform for Python applications. It will group recurring exceptions, investigate them against authorized source code and propose a patch that a developer can review before opening a GitHub pull request.
 
-**Status — Step 03, monorepo setup.** The workspace, dependency locks and development checks are ready. There is no running API, dashboard or SDK yet. No credentials or external services are required for setup. Follow [progress](docs/PROGRESS.md) and the [development plan](docs/DEVELOPMENT_PLAN.md).
+**Step 04 — FastAPI foundation.** The backend now serves two public endpoints. It needs no credentials, database or external services to start. The dashboard, SDK and incident workflows are still planned. Follow [progress](docs/PROGRESS.md) and the [development plan](docs/DEVELOPMENT_PLAN.md).
+
+## Run the API
+
+From the repository root, with [uv](https://docs.astral.sh/uv/getting-started/installation/) available, run these commands in PowerShell or a Linux/macOS shell. The backend alone does not require Node.js.
+
+```sh
+uv sync --directory backend --locked
+uv run --directory backend --locked python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+If the Windows environment has already been synced, you can also start directly from the repository root without activating it.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open [interactive API docs](http://127.0.0.1:8000/docs) or check the following URLs in a second terminal. Stop the server with Ctrl+C.
+
+| Endpoint | Expected HTTP 200 response |
+| --- | --- |
+| [GET /health](http://127.0.0.1:8000/health) | `{"status":"ok"}` |
+| [GET /api/v1/info](http://127.0.0.1:8000/api/v1/info) | `{"name":"opsPilot AI","version":"0.0.0","api_version":"v1"}` |
+
+Use `uv run --directory backend --locked python -m pytest -q` for backend tests. See [Step 04](docs/learning/STEP_04.md) for request tracing, CORS and manual verification.
 
 ## Local setup
 
@@ -42,14 +66,18 @@ npm run check
 | `npm run lint` | Run Ruff on Python projects and Biome on frontend and root configuration. |
 | `npm run format` | Apply Ruff and Biome formatting to source files. Review the resulting diff. |
 | `npm run format:check` | Check formatting without rewriting files. |
-| `npm test` | Run the repository setup tests with Python 3.12 and the standard library. |
+| `npm test` | Run the backend API and repository setup tests with pytest on Python 3.12. |
 | `npm run check` | Run lint, formatting checks and tests in order. |
 
 Use the root npm workspace for `frontend/`. Add packages with `npm install --workspace frontend --save-exact <package>@<version>` and commit the root `package-lock.json`. For backend dependencies use `uv add --project backend "name==version"` and commit `backend/uv.lock` with its manifest. Use `--dev` for backend development tools. Keep one lockfile per package manager at this stage. Review generated changes before committing. Do not install the planned UI, database or AI stack until its step.
 
 ## Environment files
 
-These templates describe future configuration. None is read by the setup commands. Copy only when needed and never overwrite an existing local file.
+The API reads optional `backend/.env` settings at startup. Environment variables take precedence. You can run both endpoints with no environment files. Copy only when needed and never overwrite an existing file.
+
+- `CORS_ORIGINS` is a JSON array of exact HTTP(S) origins, for example `["http://localhost:3000","http://127.0.0.1:3000"]`. It defaults to `["http://localhost:3000"]`. Use `[]` to disable cross-origin browser access. Omit trailing slashes, paths, credentials and wildcards.
+- `LOG_LEVEL` accepts `DEBUG`, `INFO` (default), `WARNING` or `ERROR`. Request logs are JSON on stderr. The startup commands disable Uvicorn's duplicate access log to keep raw URLs and query strings out of request logs. Use `X-Request-ID` to correlate responses and logs.
+- Database and provider variables are reserved for later steps. Leave them blank.
 
 | Template | Local destination | Contents |
 | --- | --- | --- |
@@ -64,7 +92,7 @@ For example, run `Copy-Item backend/.env.example backend/.env` in PowerShell or 
 | Directory | Responsibility |
 | --- | --- |
 | `frontend/` | Private npm workspace for the Next.js interface and sessions |
-| `backend/` | Python 3.12 dependency configuration for the FastAPI monolith |
+| `backend/` | FastAPI application, Pydantic settings, API tests and Python dependency lock |
 | `sdk/` and `demo-app/` | Future independent Python client and synthetic demo |
 | `evaluations/` | Future labeled synthetic debugging cases |
 | `tests/` | Cross-project configuration tests |
@@ -105,4 +133,4 @@ One modular backend hosts all four AI nodes in a single workflow. The design fav
 | [Progress](docs/PROGRESS.md) | What actually exists and which checks have run? |
 | [Repository instructions](AGENTS.md) | How should contributors implement, test and document each step? |
 
-See the [architecture walkthrough](docs/learning/STEP_02.md) and [monorepo setup walkthrough](docs/learning/STEP_03.md).
+See the [architecture walkthrough](docs/learning/STEP_02.md), [monorepo setup walkthrough](docs/learning/STEP_03.md) and [backend walkthrough](docs/learning/STEP_04.md).
